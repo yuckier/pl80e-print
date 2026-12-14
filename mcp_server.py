@@ -65,6 +65,29 @@ async def print_image(path: str, caption: str | None = None, style: str = "photo
 
 
 @mcp.tool()
+async def print_pdf(path: str, pages: str | None = None) -> str:
+    """Print a PDF on the user's 4x6" thermal sticker label printer, one label per page.
+
+    Made for shipping labels (Pirate Ship, Shippo, EasyPost, Canada Post, UPS, USPS...):
+    pass the downloaded label PDF. A 4x6 label sitting in the corner of a Letter/A4 page is
+    cropped automatically so it fills the whole sticker, and barcodes stay sharp. `path` is an
+    absolute path to a PDF on this machine. `pages` is optional ("1", "1-2", "1,3"); default is
+    every page, at most 10. Each page uses a whole label and cannot be un-printed, so for
+    anything that cost money (postage) confirm with the user before printing, and never
+    re-send because a reply was slow. If the result starts with "NOT PRINTED", nothing came
+    out: tell the user why instead of retrying in a loop.
+    """
+    if os.path.splitext(path)[1].lower() != ".pdf":
+        return f"NOT PRINTED: '{path}' is not a PDF"
+    if not os.path.isfile(path):
+        return f"NOT PRINTED: no file at '{path}'"
+    try:
+        return await note_printer.print_pdf_async(path, pages)
+    except _ERRORS as e:
+        return f"NOT PRINTED: {e}"
+
+
+@mcp.tool()
 async def check_printer() -> str:
     """Check the label printer is on, in range and ready, without printing anything."""
     try:

@@ -43,6 +43,7 @@ Then:
 ```powershell
 .venv\Scripts\python note_printer.py --title "Groceries" "[ ] milk`n[ ] eggs"
 .venv\Scripts\python note_printer.py --image photo.jpg --caption "Hello"
+.venv\Scripts\python note_printer.py --pdf label.pdf          # one sticker per PDF page
 .venv\Scripts\python note_printer.py --check          # is it ready? prints nothing
 ```
 
@@ -82,12 +83,41 @@ mcp_servers:
     timeout: 300
 ```
 
-Tools: `print_note`, `print_image`, `check_printer`. A failed print returns a string starting
+Tools: `print_note`, `print_image`, `print_pdf`, `check_printer`. A failed print returns a string starting
 with `NOT PRINTED` so the agent can tell you why instead of retrying in a loop.
 
 Since each print costs a sticker, tell your agent to print only when you ask.
 
-## Example: daily task card
+## Practical examples
+
+Each lives in [`examples/`](examples) and is meant to be copied and bent to your own use.
+
+| Example | What it does |
+|---|---|
+| [`shipping-label/`](examples/shipping-label) | Print carrier label PDFs (any 4x6 label, even one tucked in the corner of a Letter page). Includes a fake-label generator and a **watch folder** that prints every PDF you save. |
+| [`labels/`](examples/labels) | Freezer date labels, box labels with a QR code, name badges, gift tags, FRAGILE stickers. |
+| [`daily-card/`](examples/daily-card) | A daily task card: to-dos, date, weather, schedule. |
+| [`agent-recipes.md`](examples/agent-recipes.md) | Copy-paste prompts for an AI agent that can print: shipping, inventory, handoffs, digests. |
+
+![labels](docs/example-labels.png)
+
+### Shipping labels
+
+Every carrier and shipping tool (Pirate Ship, Shippo, EasyPost, Canada Post, UPS, USPS...) gives
+you the label as a PDF. `print_pdf` handles the awkward bits: it crops a 4x6 label sitting in
+the corner of a Letter/A4 page so it fills the sticker, renders the PDF at print size so barcodes
+stay sharp, and prints one sticker per page.
+
+```powershell
+.venv\Scripts\python note_printer.py --pdf label.pdf --dry-run preview.png   # look first, no paper
+.venv\Scripts\python note_printer.py --pdf label.pdf                          # print it
+.venv\Scripts\python examples\shipping-label\watch_folder.py C:\Labels       # print every PDF saved there
+```
+
+Always check one printed label scans before you stick it on a parcel (see the note in
+[`examples/shipping-label/README.md`](examples/shipping-label/README.md)).
+
+### Daily task card
 
 [`examples/daily-card/`](examples/daily-card) turns a task list into one 4x6 card: sections
 on the left, date, weather and schedule on the right, "due soon" along the bottom. It's an

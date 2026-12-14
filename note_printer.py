@@ -6,6 +6,7 @@
 #
 #   python note_printer.py "text of the note" [--title T] [--qr LINK] [--theme modern|ticket|notebook]
 #   python note_printer.py --image photo.jpg [--caption C] [--style photo|line]
+#   python note_printer.py --pdf label.pdf [--pages 1-2]     one sticker per PDF page
 #   both: [--paper label|continuous] [--usb] [--dry-run out.png]     (--help for all)
 #   python note_printer.py --scan     find the printer, save its Bluetooth address (once)
 #   python note_printer.py --check    is it on, in range and ready? (prints nothing)
@@ -72,8 +73,11 @@ def render_image(path: str, caption: str | None = None, style: str = "photo",
     if src_img.mode in ("RGBA", "LA", "P", "PA"):
         rgba = src_img.convert("RGBA")
         src_img = Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba)
-    gray = src_img.convert("L")
+    return _fit_gray(src_img.convert("L"), caption, style, paper)
 
+
+def _fit_gray(gray: Image.Image, caption: str | None, style: str, paper: str) -> list[Image.Image]:
+    """Scale a greyscale picture to fill the label (see render_image)."""
     # label: fixed 4x6 page, laid out sideways for landscape pictures
     landscape = paper == "label" and gray.width > gray.height * 1.15
     page_w, page_h = (LABEL_H, W) if landscape else (W, LABEL_H)
@@ -109,6 +113,74 @@ def render_image(path: str, caption: str | None = None, style: str = "photo",
     if landscape:
         page = page.rotate(90, expand=True)
     return [page]
+
+
+MAX_PDF_PAGES = 10
+
+
+def _parse_pages(spec: str | None, n: int) -> list[int]:
+    """'1', '2-4', '1,3,5-6' (1-based) -> zero-based page indexes. None = every page."""
+    if not spec:
+        return list(range(n))
+    out: list[int] = []
+    for part in str(spec).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        lo, _, hi = part.partition("-")
+        try:
+            a, b = int(lo), int(hi or lo)
+        except ValueError:
+            raise ValueError(f"bad page list '{spec}' (use e.g. 1 or 1-3 or 1,3,5)") from None
+        if a < 1 or b < a or b > n:
+            raise ValueError(f"pages '{part}' are outside this {n}-page PDF")
+        out += range(a - 1, b)
+    return out
+
+
+def render_pdf(path: str, pages: str | None = None, style: str = "line",
+               paper: str | None = None, trim: bool = True) -> list[Image.Image]:
+    """One label per PDF page, e.g. a carrier's shipping label.
+
+    trim=True cuts away the white around the content first, so a 4x6 label sitting in the
+    corner of a Letter/A4 page still fills the whole sticker. The page is rendered straight
+    at label size (not shrunk afterwards) to keep barcodes crisp. style="line" (default)
+    suits barcodes and text; "photo" dithers shades.
+    """
+    import pymupdf
+    paper = _check_paper(paper)
+    if style not in ("photo", "line"):
+        raise ValueError("style must be 'photo' or 'line'")
+    out: list[Image.Image] = []
+    with pymupdf.open(path) as doc:
+        idx = _parse_pages(pages, doc.page_count)
+        if not idx:
+            raise ValueError("no pages selected")
+        if len(idx) > MAX_PDF_PAGES:
+            raise ValueError(f"{len(idx)} pages is more than the {MAX_PDF_PAGES}-label limit; "
+                             "choose fewer with pages=")
+        for i in idx:
+            page = doc[i]
+            clip = page.rect
+            if trim:
+                pix = page.get_pixmap(dpi=50, colorspace=pymupdf.csGRAY, alpha=False)
+                low = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+                box = ImageOps.invert(low).point(lambda p: 255 if p > 30 else 0).getbbox()
+                if box:
+                    sx, sy = page.rect.width / pix.width, page.rect.height / pix.height
+                    pad = 4
+                    clip = pymupdf.Rect(page.rect.x0 + box[0] * sx - pad, page.rect.y0 + box[1] * sy - pad,
+                                        page.rect.x0 + box[2] * sx + pad, page.rect.y0 + box[3] * sy + pad
+                                        ) & page.rect
+            landscape = paper == "label" and clip.width > clip.height * 1.15
+            box_w = (LABEL_H if landscape else W) - 2 * MARGIN
+            box_h = ((W if landscape else LABEL_H) if paper == "label" else CONT_MAX_H) - 2 * MARGIN
+            zoom = min(box_w / clip.width, box_h / clip.height)
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip,
+                                  colorspace=pymupdf.csGRAY, alpha=False)
+            gray = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+            out += _fit_gray(gray, None, style, paper)
+    return out
 
 
 def to_tspl(pages: list[Image.Image], paper: str | None = None) -> bytes:
@@ -474,6 +546,13 @@ async def print_image_async(path: str, caption: str | None = None, style: str = 
     return await _deliver(pages, paper, transport, f"image: {os.path.basename(path)[:40]}")
 
 
+async def print_pdf_async(path: str, pages: str | None = None, style: str = "line",
+                          transport: str = "bluetooth", paper: str | None = None) -> str:
+    paper = _check_paper(paper)
+    labels = render_pdf(path, pages, style, paper)
+    return await _deliver(labels, paper, transport, f"pdf: {os.path.basename(path)[:40]}")
+
+
 def print_note(text: str, title: str | None = None, transport: str = "bluetooth",
                paper: str | None = None, qr: str | None = None, theme: str | None = None) -> str:
     import asyncio
@@ -486,6 +565,12 @@ def print_image(path: str, caption: str | None = None, style: str = "photo",
     return asyncio.run(print_image_async(path, caption, style, transport, paper))
 
 
+def print_pdf(path: str, pages: str | None = None, style: str = "line",
+              transport: str = "bluetooth", paper: str | None = None) -> str:
+    import asyncio
+    return asyncio.run(print_pdf_async(path, pages, style, transport, paper))
+
+
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(description="Print a note or a picture on the PL80E.")
@@ -494,8 +579,10 @@ if __name__ == "__main__":
     ap.add_argument("--qr", help="link or text to add as a QR code")
     ap.add_argument("--theme", choices=THEMES, help="note look (default: PL80E_THEME or ticket)")
     ap.add_argument("--image", help="print this picture instead of a note")
+    ap.add_argument("--pdf", help="print this PDF, one label per page (shipping labels etc.)")
+    ap.add_argument("--pages", help="with --pdf: which pages, e.g. 1 or 1-2 or 1,3 (default all)")
     ap.add_argument("--caption", help="caption under the picture")
-    ap.add_argument("--style", choices=("photo", "line"), default="photo")
+    ap.add_argument("--style", choices=("photo", "line"), help="images: photo (default) or line; PDFs default to line")
     ap.add_argument("--paper", choices=("label", "continuous"))
     ap.add_argument("--usb", action="store_true", help="send through the Windows queue over USB")
     ap.add_argument("--dry-run", metavar="OUT.png", help="save what would print; print nothing")
@@ -527,8 +614,10 @@ if __name__ == "__main__":
         sys.exit(0)
     try:
         paper = _check_paper(a.paper)
-        if a.image:
-            pages = render_image(a.image, a.caption, a.style, paper)
+        if a.pdf:
+            pages = render_pdf(a.pdf, a.pages, a.style or "line", paper)
+        elif a.image:
+            pages = render_image(a.image, a.caption, a.style or "photo", paper)
         else:
             body = " ".join(a.text) if a.text else sys.stdin.read()
             if not body.strip():

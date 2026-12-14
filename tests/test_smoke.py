@@ -49,10 +49,48 @@ def test_stale_schedule_never_shows_old_times():
     assert s["status"] == "stale" and s["events"] == []
 
 
+def _sample_pdf(tmp, letter):
+    import subprocess
+    out = os.path.join(tmp, "l.pdf" if letter else "s.pdf")
+    cmd = [sys.executable, os.path.join(ROOT, "examples", "shipping-label", "make_sample_label.py"), out]
+    subprocess.run(cmd + (["--letter"] if letter else []), check=True, capture_output=True)
+    return out
+
+
+def test_pdf_label_native_and_letter_corner():
+    import tempfile
+    from PIL import ImageChops
+    with tempfile.TemporaryDirectory() as tmp:
+        a = note_printer.render_pdf(_sample_pdf(tmp, False))
+        b = note_printer.render_pdf(_sample_pdf(tmp, True))
+    assert len(a) == len(b) == 1 and a[0].size == b[0].size == (layout.W, layout.LABEL_H)
+    # the label cropped out of a Letter page must fill the sticker like the native 4x6 one
+    assert a[0].convert("L").getbbox()[2] > layout.W * 0.9 and b[0].convert("L").getbbox()[2] > layout.W * 0.9
+
+
+def test_pdf_bad_pages():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf = _sample_pdf(tmp, False)
+        for bad in ("2", "0", "x", "3-1"):
+            try:
+                note_printer.render_pdf(pdf, bad)
+                assert False, bad
+            except ValueError:
+                pass
+
+
+def test_label_maker_fits_long_text():
+    sys.path.insert(0, os.path.join(ROOT, "examples", "labels"))
+    import make_label
+    img = make_label.centered("Grandma's slow cooker beef and barley soup with extra carrots", "USE BY X")
+    assert img.size == (layout.W, layout.LABEL_H)
+
+
 def test_mcp_tools():
     import mcp_server
     names = {t.name for t in asyncio.run(mcp_server.mcp.list_tools())}
-    assert names == {"print_note", "print_image", "check_printer"}
+    assert names == {"print_note", "print_image", "print_pdf", "check_printer"}
 
 
 if __name__ == "__main__":
