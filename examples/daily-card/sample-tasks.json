@@ -1,0 +1,13 @@
+[
+  {"content": "Today's schedule", "labels": ["schedule"], "project": "Work",
+   "description": "DATE {TODAY}\n09:30-09:45 Team standup\n14:00 1:1 with Sam\nALL DAY Quarterly planning"},
+  {"content": "Send the Q4 report to finance", "priority": 4, "project": "Work", "due": {"date": "{TODAY}"}},
+  {"content": "Reply to vendor about the invoice", "priority": 4, "project": "Work", "due": {"date": "{YESTERDAY}"}},
+  {"content": "Review the migration PR", "priority": 2, "project": "Work"},
+  {"content": "Pay the hydro bill", "priority": 3, "project": "Life", "due": {"date": "{TODAY}"}},
+  {"content": "Book winter tire swap", "priority": 2, "project": "Inbox"},
+  {"content": "* Product launch", "project": "Projects", "labels": ["web"], "due": {"date": "{IN_9_DAYS}"}},
+  {"content": "Record the demo video", "priority": 4, "project": "Projects", "labels": ["web", "human"]},
+  {"content": "Fix login redirect bug", "priority": 3, "project": "Projects", "labels": ["app", "human"]},
+  {"content": "Write the API docs", "priority": 2, "project": "Projects", "labels": ["app", "ai"]}
+]
